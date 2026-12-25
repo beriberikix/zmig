@@ -771,13 +771,24 @@ def cmd_changes(args: argparse.Namespace, cache: Cache, runner: Runner) -> int:
     db = load_or_build(new.mirror, runner, cache.root, old.ref.sha, new.ref.sha)
     removed = db["kconfig"]["removed"]
     compats = db["devicetree"]["removed"]
-    # A name with a comma is a compatible (vnd,name); anything else a Kconfig symbol.
-    want = {s.removeprefix("CONFIG_") for s in args.symbol if "," not in s}
-    want_dt = {s for s in args.symbol if "," in s}
-    if want or want_dt:
-        unknown = sorted((want - removed.keys()) | (want_dt - compats.keys()))
+    # Check the name against both tables: a Kconfig symbol (with or without CONFIG_)
+    # or a devicetree compatible (some have no vendor prefix / comma).
+    want: set[str] = set()
+    want_dt: set[str] = set()
+    if args.symbol:
+        unknown = []
+        for s in args.symbol:
+            kname = s.removeprefix("CONFIG_")
+            is_k = kname in removed
+            is_dt = s in compats
+            if is_k:
+                want.add(kname)
+            if is_dt:
+                want_dt.add(s)
+            if not is_k and not is_dt:
+                unknown.append(s)
         if unknown:
-            raise UsageError(f"not removed between the refs: {', '.join(unknown)}")
+            raise UsageError(f"not removed between the refs: {', '.join(sorted(unknown))}")
         removed = {k: v for k, v in removed.items() if k in want}
         compats = {k: v for k, v in compats.items() if k in want_dt}
     if args.format == "json":

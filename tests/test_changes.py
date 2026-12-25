@@ -861,3 +861,31 @@ def test_a_dependency_with_a_current_alternative_does_not_rely_on_a_deprecated_s
     assert not has_alternative("depends on (STD_C11 || B) && C", dep)
     assert not has_alternative("default STD_C11", dep)
     assert not has_alternative("depends on STD_C11 || STD_C99", {"STD_C11", "STD_C99"})
+
+def test_cmd_changes_symbol_matches_compatible_without_vendor_prefix(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Issue #22: --symbol should select a compatible even when it has no comma/vendor prefix."""
+    import json
+    from types import SimpleNamespace
+
+    from zmig import cli
+    from zmig.cache import Cache
+
+    db = {
+        "schema": 1,
+        "from": "a",
+        "to": "b",
+        "kconfig": {"removed": {"OLD": {"defined_at": "K:1", "candidates": []}}, "added": 0, "deprecated": {}},
+        "devicetree": {"removed": {"arduino-nano-header-r3": {"defined_at": "dts/bindings/x.yaml:1", "candidates": []}}, "added": 0},
+        "modules": {"glue_paths": {}, "kconfig_moved": {}},
+    }
+    monkeypatch.setattr(cli, "resolve_ref", lambda spec, cache, runner: SimpleNamespace(ref=SimpleNamespace(sha=spec), mirror=object()))
+    monkeypatch.setattr("zmig.changes.load_or_build", lambda mirror, runner, root, old, new: db)
+
+    args = SimpleNamespace(from_ref="v1", to_ref="v2", symbol=["arduino-nano-header-r3"], format="json")
+    rc = cli.cmd_changes(args, Cache(Path("/tmp/nonexistent-cache")), object())
+    out = json.loads(capsys.readouterr().out)
+    assert rc == 0
+    assert list(out["devicetree"]["removed"]) == ["arduino-nano-header-r3"]
+    assert out["kconfig"]["removed"] == {}
